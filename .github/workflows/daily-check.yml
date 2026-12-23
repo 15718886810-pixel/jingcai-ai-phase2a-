@@ -1,5 +1,4 @@
-
-name: Daily JC and BD Network Diagnostics
+name: Daily JC and BD Data Source Test
 
 on:
   schedule:
@@ -7,35 +6,41 @@ on:
   workflow_dispatch:
 
 jobs:
-  network-diagnostics:
+  data-source-test:
     runs-on: ubuntu-latest
     steps:
-      - name: Compare IPv4 and IPv6
+      - name: Test free football CSV
         run: |
-          echo "=== IPv4 TEST ==="
-          for url in \
-            https://www.bjlot.com.cn/bjtcphone/beidan/spf.html \
-            https://m.sporttery.cn/mjc/zqsj/?tab=concern; do
-            echo "--- $url ---"
-            curl -4 -sS -L -I \
-              --connect-timeout 10 \
-              --max-time 20 \
-              -o /dev/null \
-              -w "HTTP_STATUS: %{http_code}\nREMOTE_IP: %{remote_ip}\n" \
-              "$url" || echo "IPV4_FAILED"
-          done
+          python - <<'PY'
+          import urllib.request
 
-          echo "=== IPv6 TEST ==="
-          for url in \
-            https://www.bjlot.com.cn/bjtcphone/beidan/spf.html \
-            https://m.sporttery.cn/mjc/zqsj/?tab=concern; do
-            echo "--- $url ---"
-            curl -6 -sS -L -I \
-              --connect-timeout 10 \
-              --max-time 20 \
-              -o /dev/null \
-              -w "HTTP_STATUS: %{http_code}\nREMOTE_IP: %{remote_ip}\n" \
-              "$url" || echo "IPV6_FAILED"
-          done
+          url = "https://raw.githubusercontent.com/oladeeayo/open-matchday/master/data/ENG_1_premier-league/fixtures_2627.csv"
 
-          echo "=== TEST FINISHED ==="
+          try:
+              request = urllib.request.Request(
+                  url,
+                  headers={"User-Agent": "Mozilla/5.0"}
+              )
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  data = response.read().decode("utf-8-sig")
+
+              lines = data.splitlines()
+              print("HTTP_STATUS: 200")
+              print("TOTAL_LINES:", len(lines))
+              print("CSV_HEADER:", lines[0] if lines else "EMPTY")
+              print("SAMPLE_ROWS:")
+              for line in lines[1:4]:
+                  print(line)
+
+              if len(lines) > 1:
+                  print("CSV_TEST: SUCCESS")
+              else:
+                  print("CSV_TEST: EMPTY")
+                  raise SystemExit(1)
+
+          except Exception as error:
+              print("CSV_TEST: FAILED")
+              print("ERROR:", error)
+              raise
+          PY
+      
