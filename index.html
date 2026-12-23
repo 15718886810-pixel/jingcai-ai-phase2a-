@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>竞彩智胜 AI｜第二阶段A 官方赛事目录</title>
+<style>
+:root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#17202a;background:#f5f7fa}
+body{margin:0;padding:18px}main{max-width:900px;margin:auto}
+h1{font-size:23px;margin:8px 0}p{line-height:1.55;color:#52606d}
+.card{background:#fff;border:1px solid #dce3ea;border-radius:14px;padding:15px;margin:14px 0}
+.actions{display:flex;flex-wrap:wrap;gap:9px;margin:12px 0}
+button,.filebtn{border:0;border-radius:9px;padding:11px 14px;background:#1769aa;color:#fff;font-weight:600;font-size:14px}
+button.secondary{background:#e8eef4;color:#203040}
+input,select{padding:10px;border:1px solid #cbd5df;border-radius:8px;font-size:15px;max-width:100%}
+input[type=file]{display:none}.filebtn{display:inline-block;cursor:pointer}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:9px 7px;border-bottom:1px solid #e5eaf0;text-align:left;vertical-align:top}
+th{background:#f0f4f8;position:sticky;top:0}
+.tablewrap{overflow:auto}.muted{font-size:12px;color:#667788}.pill{display:inline-block;padding:3px 8px;border-radius:20px;background:#e8f2ff;color:#14558a}
+.warning{background:#fff7e6;border:1px solid #f2d28b;padding:11px;border-radius:9px;color:#6b4b00}
+@media(max-width:600px){body{padding:12px}.card{padding:12px}table{min-width:760px}}
+</style>
+</head>
+<body><main>
+<h1>竞彩智胜 AI｜第二阶段A</h1>
+<p>官方赛事目录（人工核验导入版）</p>
+<div class="card">
+ <div class="warning"><b>重要说明：</b>本工具当前不自动抓取中国体育彩票官方数据。请只导入已核验的赛事信息；目录完整不代表已具备预测条件，数据不足时必须暂停预测。</div>
+ <div class="actions">
+  <label class="filebtn" for="csvfile">导入 CSV</label><input id="csvfile" type="file" accept=".csv,text/csv">
+  <button id="export">导出 CSV 备份</button>
+  <button class="secondary" id="demo">载入演示记录</button>
+  <button class="secondary" id="clear">清空本机记录</button>
+ </div>
+ <p class="muted">数据保存在当前浏览器本地（localStorage），不会自动同步到其他设备。建议定期导出备份。</p>
+</div>
+<div class="card">
+ <div class="actions">
+  <input id="search" placeholder="搜索联赛、主队、客队或赛事编号">
+  <select id="status"><option value="">全部状态</option><option value="scheduled">未开赛</option><option value="live">进行中</option><option value="finished">已完赛</option><option value="postponed">延期/取消</option></select>
+ </div>
+ <div class="muted" id="count">0 场赛事</div>
+ <div class="tablewrap"><table><thead><tr><th>官方编号</th><th>赛事/联赛</th><th>北京时间</th><th>主队</th><th>客队</th><th>状态</th><th>目录检查</th></tr></thead><tbody id="rows"></tbody></table></div>
+</div>
+<div class="card muted">
+<b>目录字段说明：</b>official_id、league、kickoff_beijing、home_team、away_team、source_url、status、data_note。<br>
+“目录完整”仅表示基本字段齐全，不代表伤停、首发、历史数据、赔率等已核验，更不代表可以生成预测。
+</div>
+</main>
+<script>
+const KEY='jingcai_phase2a_fixtures_v1';
+const fields=['official_id','league','kickoff_beijing','home_team','away_team','source_url','status','data_note'];
+let fixtures=load();
+function load(){try{return JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){return []}}
+function save(){localStorage.setItem(KEY,JSON.stringify(fixtures));render()}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function complete(x){return ['official_id','league','kickoff_beijing','home_team','away_team','source_url'].every(k=>String(x[k]||'').trim())}
+function render(){
+ const q=document.querySelector('#search').value.toLowerCase(), st=document.querySelector('#status').value;
+ const list=fixtures.filter(x=>(!st||x.status===st)&&fields.some(k=>String(x[k]||'').toLowerCase().includes(q)));
+ document.querySelector('#count').textContent=`显示 ${list.length} 场 / 本机共 ${fixtures.length} 场`;
+ document.querySelector('#rows').innerHTML=list.map(x=>`<tr><td>${esc(x.official_id)}</td><td>${esc(x.league)}</td><td>${esc(x.kickoff_beijing)}</td><td>${esc(x.home_team)}</td><td>${esc(x.away_team)}</td><td>${esc(x.status)}</td><td>${complete(x)?'<span class="pill">目录完整</span>':'字段待补'}</td></tr>`).join('')||'<tr><td colspan="7">暂无记录。可导入 CSV。</td></tr>';
+}
+function parseCSV(text){
+ const lines=text.replace(/^\uFEFF/,'').trim().split(/\r?\n/); if(lines.length<2)return [];
+ const header=lines.shift().split(',').map(s=>s.trim());
+ return lines.map(line=>{const vals=line.split(',');let o={};header.forEach((h,i)=>o[h]=(vals[i]||'').trim());return o}).filter(x=>x.official_id);
+}
+document.querySelector('#csvfile').addEventListener('change',async e=>{
+ const f=e.target.files[0];if(!f)return;
+ try{const imported=parseCSV(await f.text());const map=new Map(fixtures.map(x=>[x.official_id,x]));imported.forEach(x=>map.set(x.official_id,{...x}));fixtures=[...map.values()];save();alert(`导入完成：读取 ${imported.length} 条。相同 official_id 会覆盖旧记录。`)}
+ catch(err){alert('导入失败，请检查 CSV 格式。')} e.target.value='';
+});
+document.querySelector('#export').onclick=()=>{
+ const csv=[fields.join(','),...fixtures.map(x=>fields.map(k=>String(x[k]??'').replace(/"/g,'""')).map(v=>`"${v}"`).join(','))].join('\r\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));a.download='jingcai_fixtures_backup.csv';a.click();URL.revokeObjectURL(a.href);
+};
+document.querySelector('#demo').onclick=()=>{if(!confirm('演示数据不是实际赛事，仅用于测试界面。继续？'))return;fixtures=[{official_id:'DEMO-001',league:'演示联赛（非真实数据）',kickoff_beijing:'2026-12-30 20:00',home_team:'演示主队',away_team:'演示客队',source_url:'https://example.com',status:'scheduled',data_note:'演示记录，严禁用于预测'}];save()};
+document.querySelector('#clear').onclick=()=>{if(confirm('确定清空当前浏览器中的全部目录记录？请先导出备份。')){fixtures=[];save()}};
+document.querySelector('#search').oninput=render;document.querySelector('#status').onchange=render;render();
+</script></body></html>
