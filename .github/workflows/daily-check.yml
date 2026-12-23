@@ -1,5 +1,5 @@
 
-name: Daily JC and BD Website Check
+name: Daily JC and BD Network Diagnostics
 
 on:
   schedule:
@@ -7,34 +7,36 @@ on:
   workflow_dispatch:
 
 jobs:
-  website-check:
+  network-diagnostics:
     runs-on: ubuntu-latest
     steps:
-      - name: Check official fixture pages
+      - name: Diagnose network access
         run: |
-          python - <<'PY'
-          import urllib.request
+          echo "=== 1. DNS CHECK ==="
+          for host in github.com www.bjlot.com.cn m.sporttery.cn; do
+            echo "--- $host ---"
+            getent hosts "$host" || echo "DNS_FAILED"
+          done
 
-          urls = {
-              "JC": "https://m.sporttery.cn/mjc/zqsj/?tab=concern",
-              "BD_SPF": "https://www.bjlot.com.cn/bjtcphone/beidan/spf.html",
-              "BD_DCBF": "https://www.bjlot.com.cn/bjtcphone/beidan/dcbf.html",
-              "BD_ZJQS": "https://www.bjlot.com.cn/bjtcphone/beidan/zjqs.html",
-              "BD_BQCSPF": "https://www.bjlot.com.cn/bjtcphone/beidan/bqcspf.html",
-              "BD_SXPDSS": "https://www.bjlot.com.cn/bjtcphone/beidan/sxpdss.html",
-              "BD_SF": "https://www.bjlot.com.cn/bjtcphone/beidan/sf.html",
-              "BD_XBCBF": "https://www.bjlot.com.cn/bjtcphone/beidan/xbcbf.html"
-          }
+          echo "=== 2. HTTPS CHECK ==="
+          for url in \
+            https://github.com \
+            https://www.bjlot.com.cn/bjtcphone/beidan/spf.html \
+            https://m.sporttery.cn/mjc/zqsj/?tab=concern; do
+            echo "--- $url ---"
+            curl -sS -L -I \
+              --connect-timeout 10 \
+              --max-time 20 \
+              -o /dev/null \
+              -w "HTTP_STATUS: %{http_code}\nREMOTE_IP: %{remote_ip}\n" \
+              "$url" || echo "CURL_FAILED"
+          done
 
-          for name, url in urls.items():
-              try:
-                  request = urllib.request.Request(
-                      url,
-                      headers={"User-Agent": "Mozilla/5.0"}
-                  )
-                  with urllib.request.urlopen(request, timeout=20) as response:
-                      body = response.read()
-                      print(f"{name}: HTTP {response.status}, {len(body)} bytes")
-              except Exception as error:
-                  print(f"{name}: FAILED - {error}")
-          PY
+          echo "=== 3. PROXY CONFIGURATION ==="
+          if [ -n "$HTTPS_PROXY" ] || [ -n "$https_proxy" ]; then
+            echo "HTTPS_PROXY_PRESENT"
+          else
+            echo "HTTPS_PROXY_NOT_SET"
+          fi
+
+          echo "=== DIAGNOSTICS FINISHED ==="
