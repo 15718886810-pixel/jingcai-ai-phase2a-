@@ -1,0 +1,166 @@
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>竞彩智胜 AI - 多联赛数据中心 V1.1</title>
+<style>
+body{font-family:-apple-system,BlinkMacSystemFont,Arial,sans-serif;margin:0;padding:16px;background:#f3f5f8;color:#18212f}
+h2{margin-top:8px}
+.card{background:white;padding:15px;border-radius:12px;margin:12px 0;box-shadow:0 2px 8px #0000000c}
+button,select{padding:12px;border-radius:8px;border:1px solid #ccd3dd;background:white;font-size:15px}
+button{background:#1769d2;color:white;border:0;width:100%;margin-top:10px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:9px 5px;border-bottom:1px solid #e8ebef;text-align:left}
+.status{font-weight:bold}
+.ok{color:#13834a}
+.bad{color:#c0392b}
+small{color:#687386}
+</style>
+</head>
+<body>
+<h2>竞彩智胜 AI</h2>
+<p>多联赛数据中心 V1.1</p>
+
+<div class="card">
+<b>选择联赛</b>
+<select id="league" style="width:100%;margin-top:10px">
+<option value="ENG_1_premier-league">英超 Premier League</option>
+<option value="ESP_1_la-liga">西甲 La Liga</option>
+<option value="GER_1_bundesliga">德甲 Bundesliga</option>
+<option value="ITA_1_serie-a">意甲 Serie A</option>
+<option value="FRA_1_ligue-1">法甲 Ligue 1</option>
+</select>
+<button onclick="loadLeague()">读取所选联赛数据</button>
+</div>
+
+<div class="card">
+<b>数据检查结果</b>
+<div id="status">等待读取数据</div>
+</div>
+
+<div class="card">
+<b>数据统计</b>
+<table>
+<tr><td>联赛</td><td id="leagueName">-</td></tr>
+<tr><td>赛程记录</td><td id="fixtureCount">-</td></tr>
+<tr><td>历史赛果</td><td id="resultCount">-</td></tr>
+<tr><td>有效比分</td><td id="validCount">-</td></tr>
+<tr><td>数据来源</td><td>第三方 CSV</td></tr>
+<tr><td>检查状态</td><td id="checkState">未检查</td></tr>
+</table>
+</div>
+
+<div class="card">
+<b>最近赛果样例</b>
+<div id="sample"><small>读取数据后显示</small></div>
+</div>
+
+<div class="card">
+<b>数据使用规则</b>
+<p><small>
+1. 本页面使用第三方公开数据，不代表官方体彩数据。<br>
+2. 数据缺失不自动填零。<br>
+3. 只有数据检查通过的联赛才进入下一步模型测试。<br>
+4. 本页面目前只检查数据，不生成比赛预测。<br>
+5. 数据检查通过不代表每场比赛已完成独立真实性核验。
+</small></p>
+</div>
+
+<script>
+const BASE="https://raw.githubusercontent.com/oladeeayo/open-matchday/master/data/";
+
+const names={
+"ENG_1_premier-league":"英超",
+"ESP_1_la-liga":"西甲",
+"GER_1_bundesliga":"德甲",
+"ITA_1_serie-a":"意甲",
+"FRA_1_ligue-1":"法甲"
+};
+
+function parseCSV(text){
+const lines=text.trim().split(/\r?\n/);
+if(lines.length<2) return [];
+const headers=lines[0].split(",").map(x=>x.trim());
+return lines.slice(1).map(line=>{
+const values=line.split(",");
+const obj={};
+headers.forEach((h,i)=>obj[h]=(values[i]||"").trim());
+return obj;
+});
+}
+
+async function getCSV(url){
+const response=await fetch(url);
+if(!response.ok) throw new Error("HTTP "+response.status);
+return parseCSV(await response.text());
+}
+
+async function loadLeague(){
+const id=document.getElementById("league").value;
+const name=names[id];
+const status=document.getElementById("status");
+status.innerHTML="正在读取"+name+"数据，请稍候……";
+document.getElementById("checkState").textContent="读取中";
+document.getElementById("sample").innerHTML="正在检查……";
+
+try{
+const folder=BASE+id+"/";
+const [fixtures,results]=await Promise.all([
+getCSV(folder+"fixtures_2627.csv"),
+getCSV(folder+"results_2627.csv")
+]);
+
+const valid=results.filter(r=>
+r.date && r.home && r.away &&
+r.ft_home!=="" && r.ft_away!=="" &&
+Number.isInteger(Number(r.ft_home)) &&
+Number.isInteger(Number(r.ft_away)) &&
+Number(r.ft_home)>=0 && Number(r.ft_away)>=0
+);
+
+const invalid=results.length-valid.length;
+const duplicateKeys=new Set();
+let duplicates=0;
+
+results.forEach(r=>{
+const key=[r.date,r.home,r.away].join("|");
+if(duplicateKeys.has(key)) duplicates++;
+duplicateKeys.add(key);
+});
+
+document.getElementById("leagueName").textContent=name;
+document.getElementById("fixtureCount").textContent=fixtures.length;
+document.getElementById("resultCount").textContent=results.length;
+document.getElementById("validCount").textContent=valid.length;
+document.getElementById("checkState").textContent=
+invalid===0 && duplicates===0 && fixtures.length>0 && valid.length>0
+?"基础检查通过":"需要检查";
+
+status.innerHTML=
+"<p class='status "+(invalid===0 && duplicates===0 && valid.length>0?"ok":"bad")+"'>"+
+(invalid===0 && duplicates===0 && valid.length>0?"基础检查通过":"发现数据问题")+
+"</p><small>无效比分："+invalid+
+"；重复记录："+duplicates+
+"。这只是基础格式检查，不是独立来源核验。</small>";
+
+const sample=valid.slice(-5).reverse();
+document.getElementById("sample").innerHTML=
+sample.length?sample.map(r=>
+"<p>"+r.date+"　"+r.home+" "+r.ft_home+":"+r.ft_away+" "+r.away+
+"</p>").join(""):"没有可显示的有效赛果";
+
+}catch(error){
+status.innerHTML="<p class='bad'>读取失败："+error.message+
+"</p><small>可能是该联赛目录不存在、CSV文件缺失或网络访问失败。不能据此认定该联赛没有比赛。</small>";
+document.getElementById("checkState").textContent="读取失败";
+document.getElementById("fixtureCount").textContent="-";
+document.getElementById("resultCount").textContent="-";
+document.getElementById("validCount").textContent="-";
+document.getElementById("sample").textContent="暂无数据";
+}
+}
+</script>
+</body>
+</html>
