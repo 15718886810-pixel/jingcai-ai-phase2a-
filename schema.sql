@@ -1,17 +1,19 @@
-PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS fixtures (
-  official_id TEXT PRIMARY KEY,
-  league TEXT NOT NULL,
-  kickoff_beijing TEXT NOT NULL,
-  home_team TEXT NOT NULL,
-  away_team TEXT NOT NULL,
-  source_url TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'scheduled'
-    CHECK(status IN ('scheduled','live','finished','postponed')),
-  data_note TEXT DEFAULT '',
-  imported_at TEXT DEFAULT CURRENT_TIMESTAMP,
-  updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+ source_type TEXT NOT NULL CHECK(source_type IN ('JC','BD')),
+ official_id TEXT NOT NULL,
+ league TEXT, kickoff_beijing TEXT, home_team TEXT, away_team TEXT,
+ sale_status TEXT DEFAULT 'unknown', match_status TEXT DEFAULT 'unknown',
+ source_url TEXT, verified_status TEXT DEFAULT '待核验',
+ last_checked_at TEXT, data_note TEXT,
+ PRIMARY KEY(source_type, official_id)
 );
-CREATE INDEX IF NOT EXISTS idx_fixtures_kickoff ON fixtures(kickoff_beijing);
-CREATE INDEX IF NOT EXISTS idx_fixtures_league ON fixtures(league);
-CREATE INDEX IF NOT EXISTS idx_fixtures_status ON fixtures(status);
+CREATE TABLE IF NOT EXISTS source_registry (
+ source_id TEXT PRIMARY KEY, source_type TEXT, source_name TEXT,
+ source_url TEXT, source_level TEXT, access_method TEXT,
+ permission_status TEXT, last_checked_at TEXT, notes TEXT
+);
+CREATE TABLE IF NOT EXISTS verification_log (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, source_type TEXT, official_id TEXT,
+ checked_at TEXT, field_name TEXT, source_1_url TEXT, source_1_value TEXT,
+ source_2_url TEXT, source_2_value TEXT, result TEXT, notes TEXT
+);
