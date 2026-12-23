@@ -1,1 +1,18 @@
+name: Daily JC and BD Check
 
+on:
+  schedule:
+    - cron: '17 6 * * *'
+      timezone: 'Asia/Shanghai'
+  workflow_dispatch:
+
+jobs:
+  daily-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check schedule
+        run: |
+          echo "Daily JC and BD check started."
+          echo "JC catalog: separate"
+          echo "BD catalog: separate"
+          echo "Data source integration: pending verification"
