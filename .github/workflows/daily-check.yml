@@ -1,3 +1,4 @@
+
 name: Daily JC and BD Data Source Test
 
 on:
@@ -8,39 +9,86 @@ on:
 jobs:
   data-source-test:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Test free football CSV
+      - name: Test free football fixtures and results CSV
         run: |
           python - <<'PY'
           import urllib.request
+          import csv
+          import io
 
-          url = "https://raw.githubusercontent.com/oladeeayo/open-matchday/master/data/ENG_1_premier-league/fixtures_2627.csv"
+          base = "https://raw.githubusercontent.com/oladeeayo/open-matchday/master/data/ENG_1_premier-league/"
 
-          try:
+          files = {
+              "FIXTURES": {
+                  "url": base + "fixtures_2627.csv",
+                  "required": ["gw", "date", "time", "home", "away"]
+              },
+              "RESULTS": {
+                  "url": base + "results_2627.csv",
+                  "required": [
+                      "gw", "date", "time", "home", "away",
+                      "ft_home", "ft_away", "ft_result",
+                      "ht_home", "ht_away", "ht_result", "source"
+                  ]
+              }
+          }
+
+          for name, config in files.items():
+              print("\n==============================")
+              print("TEST:", name)
+              print("==============================")
+
               request = urllib.request.Request(
-                  url,
+                  config["url"],
                   headers={"User-Agent": "Mozilla/5.0"}
               )
+
               with urllib.request.urlopen(request, timeout=30) as response:
-                  data = response.read().decode("utf-8-sig")
+                  status = response.status
+                  content = response.read().decode("utf-8-sig")
 
-              lines = data.splitlines()
-              print("HTTP_STATUS: 200")
-              print("TOTAL_LINES:", len(lines))
-              print("CSV_HEADER:", lines[0] if lines else "EMPTY")
-              print("SAMPLE_ROWS:")
-              for line in lines[1:4]:
-                  print(line)
+              print("HTTP_STATUS:", status)
 
-              if len(lines) > 1:
-                  print("CSV_TEST: SUCCESS")
-              else:
+              reader = csv.DictReader(io.StringIO(content))
+              headers = reader.fieldnames or []
+              rows = list(reader)
+
+              print("TOTAL_ROWS:", len(rows))
+              print("CSV_HEADER:", ",".join(headers))
+
+              missing = [
+                  field for field in config["required"]
+                  if field not in headers
+              ]
+
+              if missing:
+                  print("MISSING_FIELDS:", missing)
+                  raise SystemExit(1)
+
+              if not rows:
                   print("CSV_TEST: EMPTY")
                   raise SystemExit(1)
 
-          except Exception as error:
-              print("CSV_TEST: FAILED")
-              print("ERROR:", error)
-              raise
+              print("SAMPLE_ROWS:")
+              for row in rows[:3]:
+                  print(row)
+
+              if name == "RESULTS":
+                  scored = [
+                      row for row in rows
+                      if row.get("ft_home", "").strip().isdigit()
+                      and row.get("ft_away", "").strip().isdigit()
+                  ]
+
+                  print("VALID_FULL_TIME_SCORES:", len(scored))
+
+                  if not scored:
+                      print("RESULTS_TEST: NO_VALID_SCORES")
+                      raise SystemExit(1)
+
+              print(name + "_TEST: SUCCESS")
+
+          print("\nALL_CSV_TESTS: SUCCESS")
           PY
-      
