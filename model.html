@@ -1,0 +1,340 @@
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>竞彩智胜AI V1.0</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:16px;background:#f3f5f8;color:#172033;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.wrap{max-width:850px;margin:auto}
+h1{font-size:25px;margin:8px 0}
+.sub{color:#687386;font-size:13px;line-height:1.6}
+.card{background:white;border-radius:13px;padding:16px;margin:14px 0;box-shadow:0 2px 9px #1522380c}
+button{border:0;border-radius:9px;padding:12px 16px;background:#1769d2;color:white;font-size:15px;font-weight:600}
+button:disabled{opacity:.5}
+input,select{width:100%;padding:12px;border:1px solid #d8deea;border-radius:8px;background:white;font-size:15px;margin:6px 0 12px}
+label{font-size:13px;font-weight:600;color:#47536a}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat{background:#f5f7fb;padding:11px;border-radius:9px}
+.stat strong{display:block;font-size:21px;margin-top:5px}
+.small{font-size:12px;color:#697589;line-height:1.6}
+.status{padding:10px;border-radius:8px;background:#edf4ff;color:#174e91;font-size:13px;line-height:1.6}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:9px 5px;border-bottom:1px solid #e8ebf1;text-align:center}
+th{color:#647087;background:#f7f8fa}
+.pct{font-weight:700}
+.warn{background:#fff5e6;color:#8a5100;padding:10px;border-radius:8px;font-size:13px;line-height:1.6}
+.good{color:#167342}
+h2{font-size:17px;margin:0 0 12px}
+h3{font-size:14px;margin:16px 0 8px}
+hr{border:0;border-top:1px solid #edf0f4;margin:14px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>⚽ 竞彩智胜 AI V1.0</h1>
+  <div class="sub">第一版自动预测模型｜第三方英超数据测试版｜概率为模型估算，不代表官方数据或投注保证。</div>
+
+  <div class="card">
+    <h2>① 数据接入</h2>
+    <button id="loadBtn" onclick="loadData()">读取赛程与历史赛果</button>
+    <p id="dataStatus" class="status">尚未读取数据。点击按钮开始读取。</p>
+    <div class="small">数据来源：open-matchday 第三方 CSV。赛果、赛程与官方竞彩销售目录相互独立。</div>
+  </div>
+
+  <div class="card">
+    <h2>② 选择比赛</h2>
+    <label>从第三方赛程中选择</label>
+    <select id="fixtureSelect" onchange="chooseFixture()">
+      <option value="">请先读取数据</option>
+    </select>
+    <div class="grid">
+      <div>
+        <label>主队</label>
+        <input id="homeTeam" placeholder="例如 Arsenal">
+      </div>
+      <div>
+        <label>客队</label>
+        <input id="awayTeam" placeholder="例如 Chelsea">
+      </div>
+    </div>
+    <label>主队让球数（主队让球填负数，受让填正数）</label>
+    <input id="handicap" type="number" step="1" value="0">
+    <button id="predictBtn" onclick="predict()" disabled>计算比赛概率</button>
+    <p class="small">球队名称须与数据源名称一致。让球计算采用：主队进球数 + 输入让球数，再与客队进球数比较。</p>
+  </div>
+
+  <div id="output"></div>
+
+  <div class="card">
+    <h2>模型说明</h2>
+    <div class="small">
+      V1.0 使用最近最多20场可用比赛、球队进攻与防守表现、联赛平均进球和泊松分布估算概率。半全场使用简化的上下半场进球模型。缺少伤停、首发、赔率、天气等信息时不擅自补充。模型尚未完成历史回测，不能视为已验证的高准确率模型。
+    </div>
+  </div>
+</div>
+
+<script>
+const BASE="https://raw.githubusercontent.com/oladeeayo/open-matchday/master/data/ENG_1_premier-league/";
+let results=[];
+let fixtures=[];
+let teams=[];
+
+function parseCSV(text){
+  const rows=[];
+  let row=[],field="",quoted=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(quoted){
+      if(c==='"' && text[i+1]==='"'){field+='"';i++}
+      else if(c==='"') quoted=false;
+      else field+=c;
+    }else{
+      if(c==='"') quoted=true;
+      else if(c===","){row.push(field);field=""}
+      else if(c==="\n"){row.push(field);rows.push(row);row=[];field=""}
+      else if(c!=="\r")field+=c;
+    }
+  }
+  if(field.length||row.length){row.push(field);rows.push(row)}
+  if(!rows.length)return [];
+  const headers=rows.shift().map(x=>x.trim());
+  return rows.filter(r=>r.some(x=>x.trim()!=="")).map(r=>{
+    const obj={};
+    headers.forEach((h,i)=>obj[h]=(r[i]||"").trim());
+    return obj;
+  });
+}
+
+async function getCSV(file){
+  const response=await fetch(BASE+file,{cache:"no-store"});
+  if(!response.ok)throw new Error(file+" HTTP "+response.status);
+  return parseCSV(await response.text());
+}
+
+async function loadData(){
+  const btn=document.getElementById("loadBtn");
+  const status=document.getElementById("dataStatus");
+  btn.disabled=true;
+  status.textContent="正在读取第三方赛程和赛果，请稍候……";
+  try{
+    const [r,f]=await Promise.all([
+      getCSV("results_2627.csv"),
+      getCSV("fixtures_2627.csv")
+    ]);
+    results=r.filter(x=>
+      x.date&&x.home&&x.away&&
+      /^\d+$/.test(x.ft_home||"")&&
+      /^\d+$/.test(x.ft_away||"")
+    );
+    fixtures=f.filter(x=>x.date&&x.home&&x.away);
+    teams=[...new Set([
+      ...results.flatMap(x=>[x.home,x.away]),
+      ...fixtures.flatMap(x=>[x.home,x.away])
+    ])].sort();
+    const today=new Date().toISOString().slice(0,10);
+    const upcoming=fixtures.filter(x=>x.date>=today);
+    const sel=document.getElementById("fixtureSelect");
+    sel.innerHTML='<option value="">请选择一场赛程，或手动输入球队</option>';
+    upcoming.forEach((x,i)=>{
+      const op=document.createElement("option");
+      op.value=String(i);
+      op.textContent=x.date+" "+x.time+"｜"+x.home+" vs "+x.away;
+      sel.appendChild(op);
+    });
+    window.upcomingFixtures=upcoming;
+    status.innerHTML="读取成功：赛果 "+results.length+" 条；赛程 "+fixtures.length+
+      " 条；球队 "+teams.length+" 支。<br>数据来源：第三方 open-matchday。";
+    document.getElementById("predictBtn").disabled=false;
+  }catch(e){
+    status.textContent="读取失败："+e.message+"。请稍后重试，或检查网络连接。";
+  }finally{
+    btn.disabled=false;
+  }
+}
+
+function chooseFixture(){
+  const i=document.getElementById("fixtureSelect").value;
+  if(i==="")return;
+  const x=window.upcomingFixtures[Number(i)];
+  if(x){
+    document.getElementById("homeTeam").value=x.home;
+    document.getElementById("awayTeam").value=x.away;
+  }
+}
+
+function getTeamMatches(team){
+  return results.filter(x=>x.home===team||x.away===team)
+    .sort((a,b)=>(b.date||"").localeCompare(a.date||""))
+    .slice(0,20)
+    .map(x=>{
+      const isHome=x.home===team;
+      return {
+        gf:Number(isHome?x.ft_home:x.ft_away),
+        ga:Number(isHome?x.ft_away:x.ft_home),
+        date:x.date
+      };
+    });
+}
+
+function poisson(lambda,max=8){
+  const p=[Math.exp(-lambda)];
+  for(let k=1;k<=max;k++)p[k]=p[k-1]*lambda/k;
+  const sum=p.reduce((a,b)=>a+b,0);
+  return p.map(x=>x/sum);
+}
+
+function pct(x){return (x*100).toFixed(1)+"%"}
+function sum(a){return a.reduce((x,y)=>x+y,0)}
+
+function getOutcome(h,a){
+  return h>a?"主胜":h===a?"平局":"客胜";
+}
+
+function predict(){
+  const home=document.getElementById("homeTeam").value.trim();
+  const away=document.getElementById("awayTeam").value.trim();
+  const handicap=Number(document.getElementById("handicap").value||0);
+  const out=document.getElementById("output");
+  if(!home||!away||home===away){
+    out.innerHTML='<div class="card warn">请输入不同的主队和客队名称。</div>';
+    return;
+  }
+  if(!results.length){
+    out.innerHTML='<div class="card warn">请先成功读取赛程和赛果数据。</div>';
+    return;
+  }
+
+  const hm=getTeamMatches(home);
+  const am=getTeamMatches(away);
+  if(hm.length<5||am.length<5){
+    out.innerHTML='<div class="card warn">数据不足：主队近况样本 '+hm.length+
+      ' 场，客队 '+am.length+' 场。至少需要双方各5场有效赛果，暂不预测。</div>';
+    return;
+  }
+
+  const totalHome=sum(results.map(x=>Number(x.ft_home)));
+  const totalAway=sum(results.map(x=>Number(x.ft_away)));
+  const leagueHome=totalHome/results.length;
+  const leagueAway=totalAway/results.length;
+  const leagueTeam=(leagueHome+leagueAway)/2;
+
+  function rates(matches){
+    const n=matches.length;
+    const gf=sum(matches.map(x=>x.gf));
+    const ga=sum(matches.map(x=>x.ga));
+    const prior=8;
+    return {
+      attack:((gf+leagueTeam*prior)/(n+prior))/leagueTeam,
+      defense:((ga+leagueTeam*prior)/(n+prior))/leagueTeam,
+      gf:gf/n,ga:ga/n,n
+    };
+  }
+
+  const H=rates(hm),A=rates(am);
+  const lh=Math.max(.2,Math.min(3.8,leagueHome*H.attack*A.defense));
+  const la=Math.max(.2,Math.min(3.8,leagueAway*A.attack*H.defense));
+
+  const ph=poisson(lh),pa=poisson(la);
+  const matrix=[];
+  let homeWin=0,draw=0,awayWin=0,handHome=0,handDraw=0,handAway=0;
+  const totals=Array(6).fill(0);
+  for(let h=0;h<=8;h++){
+    for(let a=0;a<=8;a++){
+      const p=ph[h]*pa[a];
+      matrix.push({h,a,p});
+      if(h>a)homeWin+=p;else if(h===a)draw+=p;else awayWin+=p;
+      const adjusted=h+handicap;
+      if(adjusted>a)handHome+=p;
+      else if(adjusted===a)handDraw+=p;
+      else handAway+=p;
+      const t=h+a;
+      totals[Math.min(t,5)]+=p;
+    }
+  }
+
+  const htH=poisson(lh*.45),htA=poisson(la*.45);
+  const shH=poisson(lh*.55),shA=poisson(la*.55);
+  const labels=["胜","平","负"];
+  const htft=Array.from({length:3},()=>Array(3).fill(0));
+  for(let h1=0;h1<=8;h1++)for(let a1=0;a1<=8;a1++){
+    for(let h2=0;h2<=8;h2++)for(let a2=0;a2<=8;a2++){
+      const p=htH[h1]*htA[a1]*shH[h2]*shA[a2];
+      const hi=h1>a1?0:h1===a1?1:2;
+      const fi=h1+h2>a1+a2?0:h1+h2===a1+a2?1:2;
+      htft[hi][fi]+=p;
+    }
+  }
+
+  const sorted=[...matrix].sort((a,b)=>b.p-a.p).slice(0,8);
+  const upset=Math.min(95,Math.round((Math.min(homeWin,awayWin)*100)+draw*35));
+  const completeness=Math.round((hm.length+am.length)/40*100);
+  const confidence=hm.length>=15&&am.length>=15?"样本较充足":"样本有限，谨慎参考";
+
+  out.innerHTML=`
+  <div class="card">
+    <h2>③ 模型预测结果</h2>
+    <div><b>${escapeHTML(home)}</b> vs <b>${escapeHTML(away)}</b></div>
+    <p class="small">模型预期进球：主队 ${lh.toFixed(2)} ｜ 客队 ${la.toFixed(2)}</p>
+    <div class="grid">
+      <div class="stat">主胜<strong>${pct(homeWin)}</strong></div>
+      <div class="stat">平局<strong>${pct(draw)}</strong></div>
+      <div class="stat">客胜<strong>${pct(awayWin)}</strong></div>
+      <div class="stat">冷门风险参考<strong>${upset}/100</strong></div>
+    </div>
+    <p class="small">冷门风险是模型内部提示分，不是实际爆冷概率或经过回测的指标。</p>
+  </div>
+
+  <div class="card">
+    <h2>④ 让球胜平负</h2>
+    <p class="small">主队让球数：${handicap>=0?"+":""}${handicap}</p>
+    <table><tr><th>让球胜</th><th>让球平</th><th>让球负</th></tr>
+    <tr><td class="pct">${pct(handHome)}</td><td class="pct">${pct(handDraw)}</td><td class="pct">${pct(handAway)}</td></tr></table>
+  </div>
+
+  <div class="card">
+    <h2>⑤ 总进球数概率</h2>
+    <table><tr><th>总进球</th><th>概率</th></tr>
+    ${totals.map((p,i)=>`<tr><td>${i===5?"5球及以上":i+"球"}</td><td class="pct">${pct(p)}</td></tr>`).join("")}
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>⑥ 最可能比分</h2>
+    <table><tr><th>比分</th><th>概率</th></tr>
+    ${sorted.slice(0,6).map(x=>`<tr><td>${x.h}-${x.a}</td><td class="pct">${pct(x.p)}</td></tr>`).join("")}
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>⑦ 半全场概率</h2>
+    <table>
+    <tr><th>半场＼全场</th><th>胜</th><th>平</th><th>负</th></tr>
+    ${htft.map((r,i)=>`<tr><th>${labels[i]}</th>${r.map(p=>`<td>${pct(p)}</td>`).join("")}</tr>`).join("")}
+    </table>
+    <p class="small">半全场为简化模型估算，尚未用真实半场历史数据校准。</p>
+  </div>
+
+  <div class="card">
+    <h2>⑧ 数据与可信度提示</h2>
+    <div class="grid">
+      <div class="stat">主队样本<strong>${H.n}场</strong></div>
+      <div class="stat">客队样本<strong>${A.n}场</strong></div>
+    </div>
+    <p class="small">主队近况：场均进球 ${H.gf.toFixed(2)}，场均失球 ${H.ga.toFixed(2)}。</p>
+    <p class="small">客队近况：场均进球 ${A.gf.toFixed(2)}，场均失球 ${A.ga.toFixed(2)}。</p>
+    <p class="small">样本判断：${confidence}。样本完整度参考：${completeness}%。</p>
+    <div class="warn">本模型目前只使用第三方赛果数据。伤停、首发、赔率、天气、战意和官方开售状态均未接入。概率是初版模型估算，未经历史回测，不能据此认定投注命中率。</div>
+  </div>`;
+}
+
+function escapeHTML(s){
+  return String(s).replace(/[&<>"']/g,c=>({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  }[c]));
+}
+</script>
+</body>
+</html>
